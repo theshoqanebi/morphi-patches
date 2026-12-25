@@ -9,8 +9,8 @@ internal val allowChanges = booleanOption(
     key = "allowChanges",
     default = true,
     title = "Support changes",
-    description = "Lets Data Explorer edit, restore and stop the app. " +
-        "It stays read-only until you turn on \"Allow changes\" for the app in Data Explorer.",
+    description = "Lets Data Explorer and ZArchiver change the app's files. " +
+        "Each stays read-only until you allow it for the app in Data Explorer.",
     required = true,
 )
 
@@ -21,8 +21,8 @@ internal val explorerCertificate = stringOption(
     key = "explorerCertificate",
     default = DEFAULT_CERTIFICATE,
     title = "Data Explorer certificate",
-    description = "SHA-256 of the certificate that signed your Data Explorer. Only that build can connect " +
-        "while the app is closed. Leave empty to connect only while the app is open.",
+    description = "SHA-256 of the certificate that signed your Data Explorer. Only that build can open files while " +
+        "the app is closed, and show them in ZArchiver. Leave empty to connect only while the app is open.",
 ) { it.isNullOrEmpty() || it.matches(Regex("[0-9a-f]{64}")) }
 
 /**
@@ -32,7 +32,7 @@ internal val explorerCertificate = stringOption(
 @Suppress("unused")
 val dataExplorerAgentPatch = bytecodePatch(
     name = "Data Explorer agent",
-    description = "Lets Data Explorer on the same phone show, back up and restore the app's private files.",
+    description = "Lets Data Explorer and ZArchiver on the same phone show and change the app's private files.",
     default = false,
 ) {
     dependsOn(agentManifestPatch)

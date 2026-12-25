@@ -69,6 +69,7 @@ final class WokenAgent {
     }
 
     private static void end() {
-        Process.killProcess(Process.myPid());
+        // Android ends the process itself when ZArchiver is done with it.
+        if (!FilesProvider.isUsed()) Process.killProcess(Process.myPid());
     }
 }

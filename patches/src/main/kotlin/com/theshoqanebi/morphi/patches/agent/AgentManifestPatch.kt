@@ -51,14 +51,17 @@ internal val agentManifestPatch = resourcePatch {
                 originalFactory = app.getAttribute("android:appComponentFactory").ifEmpty { null }?.let {
                     if (it.startsWith(".")) packageName + it else it
                 }
-                addWaking(app, certificate)
+                addWaking(app, packageName, certificate)
             }
         }
     }
 }
 
-/** Lets Data Explorer start the agent alone, in a process without the app's own code. */
-private fun addWaking(app: Element, certificate: String) {
+/**
+ * Lets Data Explorer start the agent alone, also for ZArchiver, in a process
+ * without the app's own code.
+ */
+private fun addWaking(app: Element, packageName: String, certificate: String) {
     app.setAttribute("android:appComponentFactory", "$AGENT.AgentFactory")
 
     fun component(tag: String, name: String, action: String, more: Element.() -> Unit = {}) =
@@ -83,6 +86,9 @@ private fun addWaking(app: Element, certificate: String) {
         add("meta-data", "android:name" to "morphi.explorer", "android:value" to certificate)
     }
     component("service", "KeepAliveService", "KEEP_ALIVE")
+    component("provider", "FilesProvider", "FILES") {
+        setAttribute("android:authorities", "$packageName.morphi.files")
+    }
 }
 
 private fun Element.children(tag: String): List<Element> =

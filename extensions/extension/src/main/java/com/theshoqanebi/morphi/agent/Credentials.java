@@ -21,7 +21,7 @@ final class Credentials {
     /** Credentials that were given to a different [agent] are not used. */
     Credentials(Context context, String agent) {
         this.agent = agent;
-        directory = new File(context.getNoBackupFilesDir(), "morphi-agent");
+        directory = Directories.ownDirectory(context);
         file = new File(directory, "credentials");
     }
 

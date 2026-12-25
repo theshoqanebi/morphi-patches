@@ -1,6 +1,5 @@
 package com.theshoqanebi.morphi.agent;
 
-import android.content.Context;
 import android.system.ErrnoException;
 import android.system.Os;
 import android.system.OsConstants;
@@ -9,67 +8,35 @@ import android.util.Base64;
 import java.io.File;
 import java.io.FileDescriptor;
 import java.io.IOException;
-import java.util.LinkedHashMap;
 import java.util.Map;
 import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
 
-/**
- * Answers file requests for this app's own directories. Links are resolved
- * first and the real path has to stay inside the requested root.
- */
+/** Answers Data Explorer's file requests for this app's own directories. */
 final class FileServer {
     private static final int MAX_CHUNK = 256 * 1024;
     private static final int MAX_ENTRIES = 2000;
-    private static final int MAX_PATH = 1024;
-    private static final int MAX_DEPTH = 256;
 
     /** Data Explorer recognises this exact text. */
     private static final String CONFLICT =
             "The file was changed by something else since you opened it";
 
-    private static final class Refused extends Exception {
-        Refused(String message) {
-            super(message);
-        }
-    }
-
-    private final Map<String, File> roots = new LinkedHashMap<>();
-    private final Map<String, String> labels = new LinkedHashMap<>();
     private final boolean writable;
-    private final File ownDirectory;
+    private final Directories directories;
 
     /** Null inside the app itself, which cannot stop itself and still answer. */
     private final AppStopper stopper;
 
-    FileServer(Context context, boolean writable, File ownDirectory, AppStopper stopper) {
+    FileServer(Directories directories, boolean writable, AppStopper stopper) {
         this.stopper = stopper;
         this.writable = writable;
-        this.ownDirectory = ownDirectory;
-        addRoot("data", "Private data", context.getDataDir());
-        File external = null;
-        try {
-            external = context.getExternalFilesDir(null);
-        } catch (RuntimeException e) {
-            // No shared storage on this device or profile.
-        }
-        if (external != null) addRoot("external", "External app files", external.getParentFile());
-        addRoot(
-                "device_protected",
-                "Device-protected data",
-                context.createDeviceProtectedStorageContext().getDataDir());
-    }
-
-    private void addRoot(String id, String label, File directory) {
-        if (directory == null || roots.containsValue(directory)) return;
-        roots.put(id, directory);
-        labels.put(id, label);
+        this.directories = directories;
     }
 
     JSONArray describeRoots() throws JSONException {
         JSONArray result = new JSONArray();
-        for (Map.Entry<String, String> root : labels.entrySet()) {
+        for (Map.Entry<String, String> root : directories.labels().entrySet()) {
             result.put(new JSONObject().put("id", root.getKey()).put("label", root.getValue()));
         }
         return result;
@@ -77,15 +44,13 @@ final class FileServer {
 
     JSONObject answer(JSONObject request) throws JSONException {
         JSONObject result = new JSONObject().put("requestId", request.getString("id"));
-        String error;
         try {
             if (request.getString("type").equals("stopApp")) {
                 requireWritable();
                 stopApp();
                 return result.put("done", true);
             }
-            File root = roots.get(request.getString("root"));
-            if (root == null) throw new Refused("Unknown directory");
+            File root = directories.root(request.getString("root"));
             String path = request.optString("path", "");
             switch (request.getString("type")) {
                 case "list":
@@ -102,28 +67,18 @@ final class FileServer {
                     return result.put("done", true);
                 case "createDirectory":
                     requireWritable();
-                    Os.mkdir(resolveForChange(root, path).getPath(), 0700);
+                    Os.mkdir(directories.resolveForChange(root, path).getPath(), 0700);
                     return result.put("done", true);
                 case "delete":
                     requireWritable();
-                    delete(resolveForChange(root, path), 0);
+                    directories.delete(directories.resolveForChange(root, path));
                     return result.put("done", true);
                 default:
                     throw new Refused("This agent does not support that operation");
             }
-        } catch (Refused e) {
-            error = e.getMessage();
-        } catch (ErrnoException e) {
-            error =
-                    e.errno == OsConstants.ENOENT
-                            ? "The item no longer exists"
-                            : e.errno == OsConstants.EEXIST
-                                    ? "An item with this name exists"
-                                    : "Failed: " + Os.strerror(e.errno);
-        } catch (IOException | IllegalArgumentException e) {
-            error = "Cannot access this item";
+        } catch (Refused | ErrnoException | IOException | IllegalArgumentException e) {
+            return result.put("error", Refused.describe(e));
         }
-        return result.put("error", error);
     }
 
     private void stopApp() throws Refused {
@@ -144,7 +99,7 @@ final class FileServer {
 
     private JSONObject list(File root, String path)
             throws Refused, IOException, ErrnoException, JSONException {
-        File directory = resolve(root, path);
+        File directory = directories.resolve(root, path);
         if (!OsConstants.S_ISDIR(Os.stat(directory.getPath()).st_mode)) {
             throw new Refused("This is not a directory");
         }
@@ -154,7 +109,7 @@ final class FileServer {
         boolean truncated = false;
         for (String name : names) {
             File item = new File(directory, name);
-            if (!isSafeName(name) || isOwn(item)) continue;
+            if (!Directories.isSafeName(name) || directories.isOwn(item)) continue;
             if (entries.length() == MAX_ENTRIES) {
                 truncated = true;
                 break;
@@ -179,7 +134,7 @@ final class FileServer {
                                                             ? "symlink"
                                                             : "other")
                             .put("size", regular ? stat.st_size : 0)
-                            .put("modifiedMs", millis(stat)));
+                            .put("modifiedMs", Directories.millis(stat)));
         }
         return new JSONObject().put("entries", entries).put("truncated", truncated);
     }
@@ -190,13 +145,13 @@ final class FileServer {
         int length = request.getInt("length");
         if (offset < 0 || length < 0 || length > MAX_CHUNK) throw new Refused("Invalid range");
         // Opening a pipe would block for ever, so the type is checked first.
-        File file = resolve(root, path);
-        requireRegular(Os.stat(file.getPath()));
+        File file = directories.resolve(root, path);
+        Directories.requireRegular(Os.stat(file.getPath()));
         FileDescriptor descriptor =
                 Os.open(file.getPath(), OsConstants.O_RDONLY | OsConstants.O_NOFOLLOW, 0);
         try {
             StructStat stat = Os.fstat(descriptor);
-            requireRegular(stat);
+            Directories.requireRegular(stat);
             if (stat.st_size > request.getLong("maxFileBytes")) {
                 throw new Refused("The file is larger than the size limit");
             }
@@ -210,7 +165,7 @@ final class FileServer {
             return new JSONObject()
                     .put("offset", offset)
                     .put("size", stat.st_size)
-                    .put("modifiedMs", millis(stat))
+                    .put("modifiedMs", Directories.millis(stat))
                     .put("data", Base64.encodeToString(buffer, 0, done, Base64.NO_WRAP))
                     .put("eof", offset + done >= stat.st_size);
         } finally {
@@ -226,10 +181,10 @@ final class FileServer {
         // A new file must not exist yet, so this can never overwrite one.
         if (offset == 0) flags |= OsConstants.O_CREAT | OsConstants.O_EXCL;
         FileDescriptor descriptor =
-                Os.open(resolveForChange(root, path).getPath(), flags, 0600);
+                Os.open(directories.resolveForChange(root, path).getPath(), flags, 0600);
         try {
             StructStat stat = Os.fstat(descriptor);
-            requireRegular(stat);
+            Directories.requireRegular(stat);
             if (stat.st_size != offset) throw new Refused("The upload is out of order");
             for (int done = 0; done < data.length; ) {
                 done += Os.write(descriptor, data, done, data.length - done);
@@ -242,8 +197,8 @@ final class FileServer {
 
     private void move(File root, String path, JSONObject request)
             throws Refused, IOException, ErrnoException, JSONException {
-        File from = resolveForChange(root, path);
-        File to = resolveForChange(root, request.getString("destination"));
+        File from = directories.resolveForChange(root, path);
+        File to = directories.resolveForChange(root, request.getString("destination"));
         StructStat source = Os.lstat(from.getPath());
         StructStat target = null;
         try {
@@ -256,7 +211,7 @@ final class FileServer {
                 && (target == null
                         || !OsConstants.S_ISREG(target.st_mode)
                         || target.st_size != expected.getLong("size")
-                        || millis(target) != expected.getLong("modifiedMs"))) {
+                        || Directories.millis(target) != expected.getLong("modifiedMs"))) {
             throw new Refused(CONFLICT);
         }
         if (target != null) {
@@ -270,78 +225,5 @@ final class FileServer {
             Os.chmod(from.getPath(), target.st_mode & 0777);
         }
         Os.rename(from.getPath(), to.getPath());
-    }
-
-    private void delete(File item, int depth) throws Refused, ErrnoException {
-        if (depth > MAX_DEPTH) throw new Refused("Folders are nested too deeply");
-        if (isOwn(item)) throw new Refused("The agent needs this item");
-        // lstat: a link is removed, never followed.
-        if (OsConstants.S_ISDIR(Os.lstat(item.getPath()).st_mode)) {
-            String[] children = item.list();
-            if (children != null) {
-                for (String child : children) delete(new File(item, child), depth + 1);
-            }
-        }
-        Os.remove(item.getPath());
-    }
-
-    private File resolve(File root, String path) throws Refused, IOException {
-        checkPath(path);
-        File base = root.getCanonicalFile();
-        if (path.isEmpty()) return base;
-        File real = new File(base, path).getCanonicalFile();
-        if (!real.getPath().startsWith(base.getPath() + "/")) {
-            throw new Refused("This item is outside the directory");
-        }
-        if (isOwn(real)) throw new Refused("The agent needs this item");
-        return real;
-    }
-
-    /** Resolves only the parent, so a change applies to a link itself. */
-    private File resolveForChange(File root, String path) throws Refused, IOException {
-        checkPath(path);
-        if (path.isEmpty()) throw new Refused("The top directory cannot be changed");
-        int slash = path.lastIndexOf('/');
-        File parent = resolve(root, slash < 0 ? "" : path.substring(0, slash));
-        File item = new File(parent, path.substring(slash + 1));
-        if (isOwn(item)) throw new Refused("The agent needs this item");
-        return item;
-    }
-
-    private boolean isOwn(File item) {
-        try {
-            String own = ownDirectory.getCanonicalPath();
-            String path = new File(item.getParentFile().getCanonicalFile(), item.getName()).getPath();
-            return path.equals(own) || path.startsWith(own + "/");
-        } catch (IOException e) {
-            return true;
-        }
-    }
-
-    private static void checkPath(String path) throws Refused {
-        if (path.isEmpty()) return;
-        if (path.length() > MAX_PATH) throw new Refused("Path is too long");
-        for (String segment : path.split("/", -1)) {
-            if (!isSafeName(segment)) throw new Refused("Path contains an unsafe segment");
-        }
-    }
-
-    private static boolean isSafeName(String name) {
-        if (name.isEmpty() || name.length() > 255 || name.equals(".") || name.equals("..")) {
-            return false;
-        }
-        for (int i = 0; i < name.length(); i++) {
-            char c = name.charAt(i);
-            if (c < 0x20 || c == 0x7f || c == '/') return false;
-        }
-        return true;
-    }
-
-    private static void requireRegular(StructStat stat) throws Refused {
-        if (!OsConstants.S_ISREG(stat.st_mode)) throw new Refused("This is not a regular file");
-    }
-
-    private static long millis(StructStat stat) {
-        return Math.max(0, stat.st_mtim.tv_sec * 1000 + stat.st_mtim.tv_nsec / 1000000);
     }
 }

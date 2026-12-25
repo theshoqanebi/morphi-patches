@@ -37,15 +37,6 @@ public final class WakeActivity extends Activity {
         // With this flag an app that Data Explorer started could pass its own
         // intent on, and Data Explorer would be reported as the caller.
         if ((getIntent().getFlags() & Intent.FLAG_ACTIVITY_FORWARD_RESULT) != 0) return false;
-        String expected = Settings.read(this).explorerCertificate;
-        if (expected == null || !expected.matches("[0-9a-f]{64}")) return false;
-        if (!Settings.EXPLORER_PACKAGE.equals(getCallingPackage())) return false;
-        byte[] certificate = new byte[32];
-        for (int i = 0; i < certificate.length; i++) {
-            certificate[i] = (byte) Integer.parseInt(expected.substring(2 * i, 2 * i + 2), 16);
-        }
-        return getPackageManager()
-                .hasSigningCertificate(
-                        Settings.EXPLORER_PACKAGE, certificate, PackageManager.CERT_INPUT_SHA256);
+        return Settings.read(this).isExplorer(this, getCallingPackage());
     }
 }

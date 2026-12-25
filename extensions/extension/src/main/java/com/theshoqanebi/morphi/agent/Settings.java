@@ -21,6 +21,21 @@ final class Settings {
         this.explorerCertificate = explorerCertificate;
     }
 
+    /** Whether this is the build of Data Explorer that was chosen when the app was patched. */
+    boolean isExplorer(Context context, String packageName) {
+        if (!EXPLORER_PACKAGE.equals(packageName)) return false;
+        if (explorerCertificate == null || !explorerCertificate.matches("[0-9a-f]{64}")) {
+            return false;
+        }
+        byte[] certificate = new byte[32];
+        for (int i = 0; i < certificate.length; i++) {
+            certificate[i] =
+                    (byte) Integer.parseInt(explorerCertificate.substring(2 * i, 2 * i + 2), 16);
+        }
+        return context.getPackageManager()
+                .hasSigningCertificate(packageName, certificate, PackageManager.CERT_INPUT_SHA256);
+    }
+
     static Settings read(Context context) throws PackageManager.NameNotFoundException {
         PackageManager packages = context.getPackageManager();
         Bundle provider =

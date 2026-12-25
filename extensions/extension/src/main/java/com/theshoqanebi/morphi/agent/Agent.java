@@ -55,9 +55,8 @@ final class Agent implements Runnable {
         this.credentials = new Credentials(context, VERSION + " " + capabilities);
         this.files =
                 new FileServer(
-                        context,
+                        new Directories(context),
                         settings.writable,
-                        credentials.directory(),
                         woken ? new AppStopper(context) : null);
     }
 

@@ -9,14 +9,15 @@ Patches for use with Morphe. Use them only on apps you own or may modify.
 ## Data Explorer agent
 
 Lets Data Explorer on the same phone show, edit, back up and restore the private
-files of the patched app, also while that app is closed. It adds components to
+files of the patched app, also while that app is closed. Data
+Explorer can also show them in ZArchiver. The patch adds components to
 the manifest and one small package of classes. The app's own code is not changed,
 so it does not matter what the app was built with.
 
 | Option | Default | Meaning |
 | --- | --- | --- |
-| `allowChanges` | `true` | Supports editing, restoring and stopping the app. Data Explorer still starts read-only for each app. |
-| `explorerCertificate` | The author's build | SHA-256 of the certificate that signed your Data Explorer. Only that build can connect while the app is closed. Empty: connect only while the app is open. |
+| `allowChanges` | `true` | Supports changing files and stopping the app. Data Explorer and ZArchiver still start read-only for each app. |
+| `explorerCertificate` | The author's build | SHA-256 of the certificate that signed your Data Explorer. Only that build can open files while the app is closed, and show them in ZArchiver. Empty: connect only while the app is open, without ZArchiver. |
 
 To find the certificate, copy the SHA-256 digest that this prints:
 
@@ -30,6 +31,7 @@ apksigner verify --print-certs app-release.apk
 - A patched app has a new signature. The original must be removed first, **which
   deletes its data**, and sign-in, maps or push services can stop working.
 - Signature, integrity, licence and anti-cheat checks are not bypassed.
+- Apps patched before the patch supported ZArchiver must be patched again for it.
 - Patch the original APK. An APK that already contains the agent is refused.
 - APKs without any resources cannot be patched, because Morphe cannot rebuild them.
 
