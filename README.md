@@ -45,12 +45,35 @@ The generated patch bundle is written to `patches/build/libs/`. The agent is in
 Try it with Morphe's desktop tool:
 
 ```powershell
-java -jar morphe-desktop.jar patch -p patches/build/libs/patches-0.1.0.mpp -e "Data Explorer agent" app.apk
+java -jar morphe-desktop.jar patch -p patches/build/libs/patches-<version>.mpp -e "Data Explorer agent" app.apk
 ```
 
 If signing fails with `JCE cannot authenticate the provider BC`, use an OpenJDK
 build such as the one in Android Studio instead of Oracle Java.
 
-## GitHub Actions
+## Versions and releases
 
-Every push, pull request, and manually dispatched run builds the patch bundle. The workflow uses the repository's `GITHUB_TOKEN` to read Morphe packages from GitHub Packages.
+Do not change the version by hand. Every push to `main` is built on GitHub, which
+then picks the next version from the commit messages since the last release:
+
+| Commits | Next version |
+| --- | --- |
+| `fix`, `perf`, `refactor`, `build`, `revert` | 1.0.0 → 1.0.1 |
+| `feat` | 1.0.0 → 1.1.0 |
+| any type with `!` or `BREAKING CHANGE` | 1.0.0 → 2.0.0 |
+| only `docs`, `test`, `ci`, `style`, `chore` | No release, the patches are the same |
+
+The first release is 1.0.0. A release creates the tag and the GitHub release with
+`patches-<version>.mpp`, and commits the new version, `CHANGELOG.md`,
+`patches-list.json` and `patches-bundle.json` to `main`. Morphe reads the last one
+to find updates.
+
+Because of those commits, get them before you push again:
+
+```powershell
+git pull --rebase
+git push
+```
+
+Never force-push `main`, and never delete or move a release tag. Pushes to other
+branches and pull requests are only built.
