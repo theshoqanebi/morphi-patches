@@ -1,3 +1,9 @@
+## [1.1.0](https://github.com/theshoqanebi/morphi-patches/compare/v1.0.0...v1.1.0) (2026-12-25)
+
+### Features
+
+* **agent:** let ZArchiver open files through Data Explorer ([4dec636](https://github.com/theshoqanebi/morphi-patches/commit/4dec636cf185cf54db1c9d9454ae76b05f07cf1f))
+
 ## 1.0.0 (2026-12-25)
 
 ### Features
